@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Medidor de Distância - Câmara</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b1120;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      background: #000;
+    }
+    video, #overlay-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #overlay-canvas {
+      touch-action: none;
+      z-index: 2;
+    }
+
+    #top-hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      z-index: 4;
+      pointer-events: none;
+    }
+    .badge {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      backdrop-filter: blur(8px);
+      border-radius: 14px;
+      padding: 8px 14px;
+      pointer-events: auto;
+    }
+    #result-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    #result-label {
+      font-size: 11px;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    #result-value {
+      font-size: 26px;
+      font-weight: 800;
+      color: #38bdf8;
+      line-height: 1.1;
+    }
+
+    #panel {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(10px);
+      border-radius: 18px;
+      padding: 12px;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .presets {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .preset-btn {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .preset-btn.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+    }
+
+    label.field {
+      font-size: 12px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+    }
+    input[type="number"] {
+      width: 78px;
+      background: #0f172a;
+      color: #fff;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: #38bdf8;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    button.act {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 8px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: #334155;
+    }
+    button.act.primary { background: #0284c7; }
+    button.act.danger { background: #dc2626; }
+    button.act:active { opacity: 0.85; }
+
+    #hint {
+      font-size: 12px;
+      color: #cbd5e1;
+      text-align: center;
+    }
+
+    #start-screen {
+      position: fixed;
+      inset: 0;
+      background: #0f172a;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      gap: 14px;
+    }
+    #start-screen h1 {
+      margin: 0;
+      font-size: 28px;
+      color: #38bdf8;
+    }
+    #start-screen p {
+      margin: 0;
+      max-width: 380px;
+      color: #cbd5e1;
+      line-height: 1.5;
+      font-size: 15px;
+    }
+    #btn-start {
+      margin-top: 8px;
+      background: #22c55e;
+      color: #052e16;
+      border: none;
+      border-radius: 14px;
+      padding: 14px 32px;
+      font-size: 18px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    #error-msg {
+      color: #fca5a5;
+      font-size: 13px;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="viewport">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+
+  <div id="top-hud">
+    <div id="result-box" class="badge">
+      <span id="result-label">Distância estimada</span>
+      <span id="result-value">—</span>
+    </div>
+    <button type="button" id="btn-switch" class="badge" style="color:#fff;font-weight:700;cursor:pointer;">
+      Trocar Câmara
+    </button>
+  </div>
+
+  <div id="panel">
+    <div id="hint">Toca em <strong>2 pontos</strong> na imagem (topo e base do objeto).</div>
+
+    <div class="presets">
+      <button type="button" class="preset-btn active" data-h="1.70">Pessoa (1,70m)</button>
+      <button type="button" class="preset-btn" data-h="2.10">Porta (2,10m)</button>
+      <button type="button" class="preset-btn" data-h="1.50">Carro (1,50m)</button>
+      <button type="button" class="preset-btn" data-h="0.25">Garrafa (0,25m)</button>
+      <button type="button" class="preset-btn" data-h="0.085">Cartão (8,5cm)</button>
+    </div>
+
+    <div class="row">
+      <label class="field">
+        Altura real (m):
+        <input id="real-size" type="number" step="0.01" min="0.01" value="1.70" />
+      </label>
+      <label class="field">
+        FOV: <span id="fov-val">60</span>°
+        <input id="fov-slider" type="range" min="35" max="85" step="1" value="60" />
+      </label>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="btn-freeze" class="act primary">Congelar</button>
+      <button type="button" id="btn-clear" class="act danger">Limpar</button>
+      <button type="button" id="btn-copy" class="act">Copiar</button>
+    </div>
+  </div>
+
+  <div id="start-screen">
+    <h1>Medidor de Distância</h1>
+    <p>Aponta a câmara para um objeto, escolhe o tamanho real dele e toca em 2 pontos no ecrã para calcular a distância aproximada em metros.</p>
+    <button type="button" id="btn-start">ABRIR CÂMARA</button>
+    <div id="error-msg"></div>
+  </div>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("overlay-canvas");
+    const ctx = canvas.getContext("2d");
+
+    const startScreen = document.getElementById("start-screen");
+    const btnStart = document.getElementById("btn-start");
+    const errorMsg = document.getElementById("error-msg");
+
+    const resultValue = document.getElementById("result-value");
+    const hintEl = document.getElementById("hint");
+    const realSizeInput = document.getElementById("real-size");
+    const fovSlider = document.getElementById("fov-slider");
+    const fovVal = document.getElementById("fov-val");
+
+    const btnFreeze = document.getElementById("btn-freeze");
+    const btnClear = document.getElementById("btn-clear");
+    const btnCopy = document.getElementById("btn-copy");
+    const btnSwitch = document.getElementById("btn-switch");
+
+    let stream = null;
+    let facingMode = "environment";
+    let frozen = false;
+    let points = [];
+    let lastDistanceText = "";
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      draw();
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    async function startCamera() {
+      errorMsg.textContent = "";
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        startScreen.style.display = "none";
+        frozen = false;
+        btnFreeze.textContent = "Congelar";
+      } catch (err) {
+        errorMsg.textContent = "Não foi possível abrir a câmara. Verifica as permissões do navegador e se estás em HTTPS.";
+      }
+    }
+
+    btnStart.addEventListener("click", startCamera);
+
+    btnSwitch.addEventListener("click", () => {
+      facingMode = facingMode === "environment" ? "user" : "environment";
+      startCamera();
+    });
+
+    btnFreeze.addEventListener("click", () => {
+      frozen = !frozen;
+      if (frozen) {
+        video.pause();
+        btnFreeze.textContent = "Descongelar";
+      } else {
+        video.play();
+        btnFreeze.textContent = "Congelar";
+      }
+    });
+
+    btnClear.addEventListener("click", () => {
+      points = [];
+      lastDistanceText = "";
+      resultValue.textContent = "—";
+      hintEl.innerHTML = "Toca em <strong>2 pontos</strong> na imagem (topo e base do objeto).";
+      draw();
+    });
+
+    btnCopy.addEventListener("click", async () => {
+      if (!lastDistanceText) return;
+      try {
+        await navigator.clipboard.writeText(lastDistanceText);
+        hintEl.textContent = `Copiado: ${lastDistanceText}`;
+      } catch {
+        hintEl.textContent = `Distância: ${lastDistanceText}`;
+      }
+    });
+
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        realSizeInput.value = btn.dataset.h;
+        calculateDistance();
+        draw();
+      });
+    });
+
+    realSizeInput.addEventListener("input", () => {
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+      calculateDistance();
+      draw();
+    });
+
+    fovSlider.addEventListener("input", () => {
+      fovVal.textContent = fovSlider.value;
+      calculateDistance();
+      draw();
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      if (points.length >= 2) {
+        points = [{ x, y }];
+      } else {
+        points.push({ x, y });
+      }
+
+      if (points.length === 1) {
+        resultValue.textContent = "—";
+        hintEl.innerHTML = "Agora toca no <strong>2.º ponto</strong>.";
+      } else if (points.length === 2) {
+        calculateDistance();
+      }
+      draw();
+    });
+
+    function calculateDistance() {
+      if (points.length < 2) return;
+      const realMeters = parseFloat(realSizeInput.value);
+      if (!realMeters || realMeters <= 0) return;
+
+      const dx = points[1].x - points[0].x;
+      const dy = points[1].y - points[0].y;
+      const pixelSize = Math.hypot(dx, dy);
+
+      if (pixelSize < 8) {
+        resultValue.textContent = "—";
+        hintEl.textContent = "Os pontos estão muito perto. Tenta afastar mais.";
+        return;
+      }
+
+      // Cálculo trigonométrico usando o FOV vertical aproximado
+      const fovRad = (parseFloat(fovSlider.value) * Math.PI) / 180;
+      const focalPx = (canvas.height / 2) / Math.tan(fovRad / 2);
+      const distanceMeters = (realMeters * focalPx) / pixelSize;
+
+      lastDistanceText = distanceMeters >= 1
+        ? `${distanceMeters.toFixed(2).replace(".", ",")} m`
+        : `${Math.round(distanceMeters * 100)} cm`;
+
+      resultValue.textContent = lastDistanceText;
+      hintEl.textContent = "Toca novamente no ecrã para fazer outra medição.";
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Mira discreta no centro
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy); ctx.lineTo(cx + 10, cy);
+      ctx.moveTo(cx, cy - 10); ctx.lineTo(cx, cy + 10);
+      ctx.stroke();
+
+      if (points.length === 2) {
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        ctx.lineTo(points[1].x, points[1].y);
+        ctx.stroke();
+
+        // Rótulo no meio da linha
+        if (lastDistanceText) {
+          const mx = (points[0].x + points[1].x) / 2;
+          const my = (points[0].y + points[1].y) / 2;
+          ctx.font = "bold 16px system-ui, sans-serif";
+          const tw = ctx.measureText(lastDistanceText).width;
+          ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+          ctx.beginPath();
+          ctx.roundRect(mx - tw / 2 - 10, my - 15, tw + 20, 28, 8);
+          ctx.fill();
+          ctx.fillStyle = "#38bdf8";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(lastDistanceText, mx, my - 1);
+        }
+      }
+
+      // Pontos marcados
+      points.forEach((p, i) => {
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#0284c7";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#0284c7";
+        ctx.font = "bold 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(i + 1), p.x, p.y + 0.5);
+      });
+    }
+  </script>
+</body>
+</html>
